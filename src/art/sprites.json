@@ -21,10 +21,22 @@
       "waveFx": 4,
       "rising": 10,
       "bind": 5,
-      "summon": 2,
-      "guardian": 1,
-      "groundBreaker": 9,
-      "overdrive": 17
+      "summon": 2
+    }
+  },
+  "guardian": {
+    "key": "guardian-sprites",
+    "image": "art/guardian/atlas.png",
+    "atlas": "art/guardian/atlas.json",
+    "displayScale": 1.7699,
+    "anims": {
+      "idle": 7,
+      "walk": 8,
+      "walkBack": 8,
+      "summon": 6,
+      "punch": 5,
+      "groundBreaker": 10,
+      "overdrive": 15
     }
   }
 }

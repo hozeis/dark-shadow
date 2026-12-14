@@ -23,13 +23,14 @@ export type Mode = 'pvp' | 'cpu' | 'host' | 'guest';
 type Fx =
   | { k: 'sparks'; x: number; y: number; c: number; n: number; b: boolean }
   | { k: 'dust'; x: number; y: number }
-  | { k: 'spike'; x: number }
+  | { k: 'spike'; x: number; g?: 1 | 2 } // g = whose Shadow Guardian made the rocks (sprite version)
   | { k: 'shake'; d: number; i: number }
   | { k: 'flash'; p: 1 | 2; c: number; ms: number }
   | { k: 'label'; p: 1 | 2; d: SpecialInput }
   | { k: 'rocks'; x: number; c: number }
   | { k: 'bind'; p: 1 | 2; ms: number }
-  | { k: 'burst'; x: number; y: number; c: number };
+  | { k: 'burst'; x: number; y: number; c: number }
+  | { k: 'dmg'; x: number; y: number; n: number };
 
 /** An energy wave flying across the screen */
 interface Wave {
@@ -216,6 +217,7 @@ export class FightScene extends Phaser.Scene {
     }
     if (this.touch) {
       this.touch.ultReady = this.localFighter.meter >= 100;
+      this.touch.specialReady = this.localFighter.canSpecial;
       this.touch.showRematch = this.roundState === 'matchEnd' && !!(this.mode !== 'host' && this.mode !== 'guest' || net.session);
     }
 
@@ -323,13 +325,14 @@ export class FightScene extends Phaser.Scene {
     switch (fx.k) {
       case 'sparks': this.sparks(fx.x, fx.y, fx.c, fx.n, fx.b); break;
       case 'dust': this.dust(fx.x, fx.y); break;
-      case 'spike': this.spike(fx.x); break;
+      case 'spike': this.spike(fx.x, fx.g ? (fx.g === 1 ? this.p1 : this.p2) : undefined); break;
       case 'shake': this.shake(fx.d, fx.i); break;
       case 'flash': this.flash(fx.p === 1 ? this.p1 : this.p2, fx.c, fx.ms); break;
       case 'label': { const f = fx.p === 1 ? this.p1 : this.p2; this.specialLabel(f, f.def.specials[fx.d]); break; }
       case 'rocks': this.rocks(fx.x, fx.c); break;
       case 'bind': { const a = fx.p === 1 ? this.p1 : this.p2; this.bind(a, a === this.p1 ? this.p2 : this.p1, fx.ms); break; }
       case 'burst': this.burst(fx.x, fx.y, fx.c); break;
+      case 'dmg': this.damageNumber(fx.x, fx.y, fx.n); break;
     }
   }
 
@@ -458,18 +461,22 @@ export class FightScene extends Phaser.Scene {
   /** Shadow punches the ground, a rock spike launches the enemy, then the shadow kicks them away. */
   private ultQuake(a: Fighter, v: Fighter) {
     const f = a.facing;
+    const rockDamage = Math.round(a.def.ultimate.damage * 0.4); // the rest comes from the kick
     if (a.hasGuardian) {
       // sprite fighters: the shadow becomes the Shadow Guardian from the sprite sheet
       const g = (ms: number, frame: string) => this.at(ms, () => (a.guardianFrame = frame));
-      a.guardianFrame = 'guardian-0';
+      a.guardianFrame = 'summon-0'; // appears out of golden light while it grows
+      [1, 2, 3, 4, 5].forEach((i) => g(i * 100, `summon-${i}`));
+      g(600, 'idle');
       g(650, 'groundBreaker-0');
-      g(820, 'groundBreaker-1');
-      g(1000, 'groundBreaker-2'); // fists smash the ground
-      g(1250, 'groundBreaker-8');
-      g(1420, 'overdrive-9'); // flying kick
-      g(1560, 'overdrive-10');
-      g(1900, 'groundBreaker-8');
-      g(2250, 'guardian-0');
+      g(780, 'groundBreaker-1');
+      g(890, 'groundBreaker-2');
+      g(1000, 'groundBreaker-3'); // fists smash the ground
+      g(1250, 'idle');
+      g(1420, 'overdrive-7'); // flying kick
+      g(1520, 'overdrive-8');
+      g(1620, 'overdrive-9');
+      g(1900, 'idle'); // then it fades away when the ultimate ends
     }
     this.at(650, () => {
       a.shadowPoseOverride = { armF: -175, armB: -150, lean: -12, bob: -6 };
@@ -478,7 +485,8 @@ export class FightScene extends Phaser.Scene {
       a.shadowPoseOverride = { armF: -10, armB: -40, lean: 35, bob: 30, legF: -35, legB: 20 };
       this.shake(380, 0.02);
       this.dust(a.sx + f * 150, GROUND_Y);
-      this.spike(v.x);
+      this.spike(v.x, a.hasGuardian ? a : undefined);
+      this.ultHit(a, v, rockDamage); // the rocks hurt too, not just the shadow's kick
       v.poseOverride = { lean: -30, armF: -150, armB: -170, legF: 20, legB: -20 };
       this.tweens.add({ targets: v, y: GROUND_Y - 200, duration: 320, ease: 'Cubic.easeOut' });
       this.tweens.add({ targets: v, spin: -25, duration: 320 });
@@ -487,7 +495,7 @@ export class FightScene extends Phaser.Scene {
       a.shadowPoseOverride = { legF: -125, legB: 15, lean: -22, armF: -40, armB: -90, bob: -10 };
       this.tweens.add({ targets: a, sx: v.x - f * 250, duration: 200, ease: 'Quad.easeOut' });
     });
-    this.at(1620, () => this.impact(a, v, 380, 160));
+    this.at(1620, () => this.impact(a, v, 380, 160, a.def.ultimate.damage - rockDamage));
     this.at(2600, () => this.finishUltimate(a, v));
   }
 
@@ -517,13 +525,22 @@ export class FightScene extends Phaser.Scene {
     this.at(2600, () => this.finishUltimate(a, v));
   }
 
-  private impact(a: Fighter, v: Fighter, dx: number, height: number) {
+  /** A hit during an ultimate: damage, sparks, flash and a floating damage number */
+  private ultHit(a: Fighter, v: Fighter, damage: number) {
+    v.hp = Math.max(0, v.hp - damage);
+    this.sparks(v.x, v.y - 110, a.def.shadowGlow, 14, true);
+    this.flash(v, 0xffffff, 120);
+    this.damageNumber(v.x, v.y - 230, damage);
+  }
+
+  private impact(a: Fighter, v: Fighter, dx: number, height: number, damage = a.def.ultimate.damage) {
     const hx = v.x, hy = v.y - 100;
     this.sparks(hx, hy, 0xffffff, 18, true);
     this.sparks(hx, hy, a.def.shadowGlow, 14, true);
     this.shake(320, 0.03);
     this.flash(v, 0xffffff, 120);
-    v.hp = Math.max(0, v.hp - a.def.ultimate.damage);
+    v.hp = Math.max(0, v.hp - damage);
+    this.damageNumber(hx, hy - 120, damage);
     v.poseOverride = { lean: -35, armF: -170, armB: -160, legF: -30, legB: 10 };
     this.arc(v, a.facing * dx, height, 650);
     this.tweens.add({ targets: v, spin: -360, duration: 650 });
@@ -676,6 +693,7 @@ export class FightScene extends Phaser.Scene {
     const g = this.chainGfx;
     g.clear();
     this.chains = this.chains.filter((c) => time < c.until && c.v.state === 'hit');
+    for (const f of [this.p1, this.p2]) f.chainHold = this.chains.some((c) => c.a === f); // keeps the Guardian summoned
     for (const f of [this.p1, this.p2]) {
       const sp = f.state === 'special' ? f.special : null;
       if (!sp) continue;
@@ -761,6 +779,16 @@ export class FightScene extends Phaser.Scene {
     }
   }
 
+  /** "-12" floating up from whoever got hit */
+  private damageNumber(x: number, y: number, n: number) {
+    this.record({ k: 'dmg', x: Math.round(x), y: Math.round(y), n });
+    const t = this.add.text(x, y, `-${n}`, {
+      fontFamily: FONT, fontSize: '54px', color: '#ffe14d', stroke: '#7a0010', strokeThickness: 9,
+    }).setOrigin(0.5).setDepth(86).setScale(0.4);
+    this.tweens.add({ targets: t, scale: 1, duration: 160, ease: 'Back.easeOut' });
+    this.tweens.add({ targets: t, y: y - 70, alpha: 0, delay: 550, duration: 450, onComplete: () => t.destroy() });
+  }
+
   private burst(x: number, y: number, color: number) {
     this.record({ k: 'burst', x: Math.round(x), y: Math.round(y), c: color });
     const ring = this.add.circle(x, y, 18).setStrokeStyle(6, color).setDepth(80);
@@ -826,8 +854,22 @@ export class FightScene extends Phaser.Scene {
     }
   }
 
-  private spike(x: number) {
-    this.record({ k: 'spike', x: Math.round(x) });
+  /** The rock formation from the Shadow Guardian's Ground Breaker frames, erupting under the enemy */
+  private rockFormation(x: number, owner: Fighter) {
+    const set = SPRITES[owner.def.shadowLook.sprite!];
+    const rocks = this.add.sprite(x, GROUND_Y, set.key, 'groundBreaker-4').setDepth(65).setScale(set.displayScale * 2.2);
+    const frames = [4, 5, 6, 7, 8, 9];
+    frames.forEach((fr, i) => this.time.delayedCall(i * 70, () => rocks.active && rocks.setFrame(`groundBreaker-${fr}`)));
+    this.time.delayedCall(1000, () =>
+      this.tweens.add({ targets: rocks, alpha: 0, scaleY: rocks.scaleY * 0.6, duration: 300, onComplete: () => rocks.destroy() }));
+  }
+
+  private spike(x: number, guardianOf?: Fighter) {
+    this.record({ k: 'spike', x: Math.round(x), ...(guardianOf ? { g: this.pIndex(guardianOf) } : {}) });
+    if (guardianOf) {
+      this.rockFormation(x, guardianOf);
+      return;
+    }
     const g = this.add.graphics({ x, y: GROUND_Y }).setDepth(65);
     g.fillStyle(0x3d2a55, 1).fillTriangle(-80, 0, 80, 0, -5, -260);
     g.fillStyle(0x6b4f8f, 1).fillTriangle(-5, -260, 80, 0, 20, 0);

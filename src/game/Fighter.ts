@@ -1,6 +1,5 @@
 import Phaser from 'phaser';
 import { Puppet, BASE_POSE, type Pose } from './Puppet';
-import { SPRITES } from '../art/sprites';
 import type { FighterDef, Move, Special, SpecialInput } from '../fighters/types';
 import type { Input } from './input';
 import {
@@ -70,13 +69,16 @@ export class Fighter {
   sFollow = true;
 
   /**
-   * Sprite fighters: the Shadow Guardian sprite shown instead of the shadow during the
-   * ultimate, e.g. "groundBreaker-2" (null = show the normal shadow)
+   * Sprite shadows (the Shadow Guardian): the frame the ultimate wants it to show,
+   * e.g. "groundBreaker-3", or just "idle" to loop. null = not summoned by the ultimate.
    */
   guardianFrame: string | null = null;
-  private guardian?: Phaser.GameObjects.Sprite;
+  /** Set by the fight scene: this fighter's shadow chains are holding someone */
+  chainHold = false;
+  /** Sprite shadows: how far the summon has appeared (0 = hidden, 1 = fully there) */
+  private summonVis = 0;
 
-  constructor(private scene: Phaser.Scene, readonly def: FighterDef, x: number, facing: 1 | -1) {
+  constructor(scene: Phaser.Scene, readonly def: FighterDef, x: number, facing: 1 | -1) {
     this.shadow = new Puppet(scene, def.shadowLook, x, GROUND_Y, def.shadowGlow, 0.9);
     this.shadow.addGlow(def.shadowGlow);
     this.shadow.root.setDepth(5);
@@ -101,6 +103,8 @@ export class Fighter {
     this.frozen = false;
     this.wantsUltimate = false;
     this.guardianFrame = null;
+    this.chainHold = false;
+    this.summonVis = 0;
     this.sx = x - facing * 48;
     this.sy = GROUND_Y;
     this.sScale = SHADOW_SCALE;
@@ -211,8 +215,9 @@ export class Fighter {
     const forward = this.facing === 1 ? input.right : input.left;
     const dir: SpecialInput = input.up ? 'up' : input.down ? 'down' : forward ? 'forward' : 'neutral';
     const sp = this.def.specials?.[dir];
-    if (!sp || this.cooldowns[dir] > 0) return false;
+    if (!sp || this.cooldowns[dir] > 0 || this.meter < sp.cost) return false; // not enough shadow meter
     if (sp.kind === 'wave' && this.waveAlive) return false; // one energy wave at a time
+    this.meter -= sp.cost;
     this.special = sp;
     this.specialInput = dir;
     this.attack = sp;
@@ -408,9 +413,41 @@ export class Fighter {
     }
   }
 
-  /** Can this fighter's shadow turn into the Shadow Guardian sprite for the ultimate? */
+  /** Enough shadow meter for the cheapest special? */
+  get canSpecial() {
+    return Object.values(this.def.specials).some((sp) => this.meter >= sp.cost);
+  }
+
+  /** Is this fighter's shadow the Shadow Guardian sprite (only shown when summoned)? */
   get hasGuardian() {
-    return this.puppet.isSprite && this.puppet.hasAnim('guardian');
+    return this.shadow.isSprite && this.shadow.hasAnim('groundBreaker');
+  }
+
+  /**
+   * Which Shadow Guardian frame to show, or null when it isn't summoned.
+   * It appears (summon frames) when the ultimate or Spirit Bind calls it, and fades away after.
+   */
+  private guardianShadowFrame(time: number, dt: number): [string, number] | null {
+    const APPEAR = 0.3; // seconds to appear / disappear
+    if (this.guardianFrame) {
+      // the ultimate picks the frames itself
+      this.summonVis = 1;
+      const [anim, i] = this.guardianFrame.split('-');
+      return [anim, i === undefined ? time / 110 : +i];
+    }
+    let want: [string, number] | null = null;
+    const sp = this.state === 'special' ? this.special : null;
+    if (sp?.kind === 'bind') {
+      const t = this.t - sp.startup;
+      want = ['punch', t < 0 ? 0 : Math.min(4, 2 + (t / sp.active) * 3)]; // reaches out with the chains
+    } else if (this.chainHold) want = ['punch', 4];
+
+    if (want) {
+      this.summonVis = Math.min(1, this.summonVis + dt / APPEAR);
+      return this.summonVis < 1 ? ['summon', this.summonVis * 5] : want;
+    }
+    this.summonVis = Math.max(0, this.summonVis - dt / APPEAR);
+    return this.summonVis > 0 ? ['summon', this.summonVis * 5] : null;
   }
 
   /**
@@ -478,32 +515,17 @@ export class Fighter {
     this.shadow.root.setPosition(this.sx, this.sy);
     this.shadow.root.setScale(this.facing * this.sScale, this.sScale);
     this.shadow.root.setAlpha(this.sAlpha);
-    this.syncGuardian();
+    if (this.hasGuardian) {
+      const frame = this.guardianShadowFrame(time, dt);
+      this.shadow.root.setVisible(!!frame).setAlpha(0.95);
+      if (frame) this.shadow.showFrame(frame[0], frame[1]);
+    }
 
     const lying = this.state === 'ko' || this.state === 'knockdown';
     const shadowPose = this.shadowPoseOverride
       ? { ...BASE_POSE, ...this.shadowPoseOverride }
       : { ...pose, tilt: lying ? 0 : pose.tilt };
     this.shadow.applyPose(shadowPose, 1 - Math.pow(this.shadowPoseOverride ? 0.6 : 0.82, dt * 60));
-  }
-
-  /** During a sprite fighter's ultimate the shadow becomes the Shadow Guardian sprite */
-  private syncGuardian() {
-    const show = !!this.guardianFrame && this.hasGuardian;
-    this.shadow.root.setVisible(!show);
-    if (!show) {
-      this.guardian?.setVisible(false);
-      return;
-    }
-    const set = SPRITES[this.def.look.sprite!];
-    if (!this.guardian) {
-      this.guardian = this.scene.add.sprite(0, 0, set.key, this.guardianFrame!);
-      const fx = (this.guardian as unknown as { postFX?: Phaser.GameObjects.Components.FX }).postFX;
-      fx?.addGlow(this.def.shadowGlow, 5, 0, false, 0.1, 12);
-    }
-    const k = set.displayScale * this.sScale * 0.6; // the guardian frames are drawn bigger than Rondo
-    this.guardian.setVisible(true).setFrame(this.guardianFrame!).setPosition(this.sx, this.sy)
-      .setScale(this.facing * k, k).setAlpha(Math.min(1, this.sAlpha + 0.05)).setDepth(this.shadow.root.depth);
   }
 
   setDepth(d: number) {

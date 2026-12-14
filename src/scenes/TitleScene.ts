@@ -70,7 +70,7 @@ export class TitleScene extends Phaser.Scene {
     const controls = [
       'P1:  W A S D  move/jump/block  ·  F  punch  ·  G  kick  ·  R  special  ·  H  shadow ultimate',
       'P2:  ARROWS  move/jump/block  ·  J  punch  ·  K  kick  ·  U  special  ·  L  shadow ultimate',
-      'SPECIALS:  special alone, or with  forward / up / down  for 4 different moves',
+      'SPECIALS:  special alone, or with  forward / up / down  ·  each uses 1/4 of the shadow meter',
     ];
     this.add.text(640, 655, controls.join('\n'), {
       fontFamily: FONT, fontSize: '22px', color: '#ffffff', stroke: '#000', strokeThickness: 4, align: 'center',
@@ -94,6 +94,7 @@ export class TitleScene extends Phaser.Scene {
     const b = Math.sin(time * 0.004);
     this.hero.applyPose({ ...BASE_POSE, armF: -55 + b * 4, armB: -40, legF: -12, legB: 12, bob: b * 3 }, 1);
     this.hero.showFrame('idle', time / 110);
+    this.spirit.showFrame('idle', time / 140);
     this.spirit.applyPose({ ...BASE_POSE, armF: -60 + b * 8, armB: -45, legF: -12, legB: 12, bob: b * 5 }, 1);
   }
 

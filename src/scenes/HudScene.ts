@@ -154,7 +154,12 @@ export class HudScene extends Phaser.Scene {
       : null;
     g.fillStyle(color ? Phaser.Display.Color.GetColor(color.r, color.g, color.b) : p.def.shadowGlow, 1);
     g.fillRect(rightSide ? x + w - bw : x, y, bw, h);
-    this.meterText[i].setText(full ? (this.touch ? 'SHADOW READY!' : `SHADOW READY!  [${key}]`) : `${p.def.shadowName}`);
+    // quarter marks: each special uses one quarter
+    g.fillStyle(0x000000, 0.85);
+    for (const q of [0.25, 0.5, 0.75]) g.fillRect(x + w * q - 1.5, y - 2, 3, h + 4);
+    const n = Math.floor(p.meter / 25);
+    this.meterText[i].setText(full ? (this.touch ? 'SHADOW READY!' : `SHADOW READY!  [${key}]`)
+      : `${p.def.shadowName}  ·  ${n} SPECIAL${n === 1 ? '' : 'S'}`);
     this.meterText[i].setColor(full ? '#ffffff' : '#bfa8ee');
   }
 

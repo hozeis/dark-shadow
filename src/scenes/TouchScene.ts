@@ -32,6 +32,8 @@ export class TouchScene extends Phaser.Scene {
   private menuTaps = 0;
   /** Set by the fight scene: is the shadow ultimate ready? (makes the button glow) */
   ultReady = false;
+  /** Set by the fight scene: enough meter for a special? (dims the SPECIAL button when not) */
+  specialReady = false;
   /** Set by the fight scene each frame */
   showRematch = false;
   onRematch?: () => void;
@@ -50,6 +52,7 @@ export class TouchScene extends Phaser.Scene {
     this.stickPointer = null;
     this.stickVec.set(0, 0);
     this.ultReady = false;
+    this.specialReady = false;
     this.showRematch = false;
     this.input.addPointer(3); // up to 4 fingers at once
 
@@ -156,6 +159,11 @@ export class TouchScene extends Phaser.Scene {
       const pulse = this.ultReady ? 0.35 + 0.3 * (Math.sin(time * 0.012) + 1) / 2 : 0.15;
       ult.gfx.setFillStyle(0x9b7bff, pulse);
       ult.label.setAlpha(this.ultReady ? 1 : 0.5);
+    }
+    const sp = this.buttons.find((b) => b.key === 'special');
+    if (sp && sp.pointer === null) {
+      sp.gfx.setFillStyle(0x4fd1ff, this.specialReady ? 0.28 : 0.08).setAlpha(this.specialReady ? 1 : 0.5);
+      sp.label.setAlpha(this.specialReady ? 1 : 0.45);
     }
     this.rematchBtn.setVisible(this.showRematch);
   }

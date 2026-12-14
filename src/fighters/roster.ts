@@ -17,6 +17,7 @@ const KICK: Move = {
 };
 
 // The four special moves. Each fighter gets them with their own names (and can tweak the numbers).
+// Each one uses a quarter of the shadow meter (cost: 25), so a full bar = 4 specials or 1 ultimate.
 //   SPECIAL alone       -> wave     (energy blast)
 //   forward + SPECIAL   -> dash     (rush forward)
 //   up + SPECIAL        -> rising   (launching uppercut)
@@ -27,19 +28,19 @@ function specials(
 ): Record<SpecialInput, Special> {
   const base: Record<SpecialInput, Special> = {
     neutral: {
-      name: names.neutral, kind: 'wave', cooldown: 1400, damage: 9, startup: 220, active: 60, recovery: 260,
+      name: names.neutral, kind: 'wave', cooldown: 1400, cost: 25, damage: 9, startup: 220, active: 60, recovery: 260,
       reach: 60, height: 115, knockback: 620, hitstun: 400,
     },
     forward: {
-      name: names.forward, kind: 'dash', cooldown: 900, damage: 10, startup: 90, active: 260, recovery: 220,
+      name: names.forward, kind: 'dash', cooldown: 900, cost: 25, damage: 10, startup: 90, active: 260, recovery: 220,
       reach: 40, height: 120, knockback: 420, hitstun: 380,
     },
     up: {
-      name: names.up, kind: 'rising', cooldown: 900, damage: 12, startup: 100, active: 260, recovery: 300,
+      name: names.up, kind: 'rising', cooldown: 900, cost: 25, damage: 12, startup: 100, active: 260, recovery: 300,
       reach: 45, height: 170, knockback: 120, hitstun: 650, launch: 1050,
     },
     down: {
-      name: names.down, kind: 'bind', cooldown: 3000, damage: 7, startup: 280, active: 220, recovery: 380,
+      name: names.down, kind: 'bind', cooldown: 3000, cost: 25, damage: 7, startup: 280, active: 220, recovery: 380,
       reach: 420, height: 120, knockback: -380, hitstun: 1100, // negative knockback = pulls the enemy in
     },
   };
@@ -65,6 +66,7 @@ export const ROSTER: FighterDef[] = [
       head: 'mask', accent: 0x8c8c96, stripe: 0xf2c230, pads: 0xf2c230, belt: 0xf2c230,
       art: 'r-shadow',
       sheetArt: 'r-sheet-shadow',
+      sprite: 'guardian', // the Shadow Guardian sprite sheet (only appears when summoned)
     },
     shadowGlow: 0xffc928,
     speed: 300,

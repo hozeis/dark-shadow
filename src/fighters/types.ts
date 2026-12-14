@@ -45,6 +45,7 @@ export type SpecialInput = 'neutral' | 'forward' | 'up' | 'down';
 export interface Special extends Move {
   kind: SpecialKind;
   cooldown: number; // ms before you can use it again
+  cost: number; // how much of the shadow meter it uses (100 = the whole bar)
 }
 
 export interface Ultimate {

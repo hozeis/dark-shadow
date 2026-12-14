@@ -17,10 +17,55 @@ const OUT_RIG = 'src/art/sprites.json';
 const ATLAS_W = 2048;
 const SOLID = 40; // pixels more see-through than this don't join blobs (soft edges are added back later)
 
+/**
+ * Sheets drawn on a white (or light checker) background: make the background see-through.
+ * Big connected light areas are background; small ones (shoe soles, eye shine) stay.
+ * Pixels right next to the background get soft edges instead of a white fringe.
+ */
+function removeWhite(data, W, H) {
+  const light = (p) => {
+    const r = data[p * 4], g = data[p * 4 + 1], b = data[p * 4 + 2];
+    return Math.min(r, g, b) > 222 && Math.max(r, g, b) - Math.min(r, g, b) < 26;
+  };
+  const bg = new Uint8Array(W * H); // 0 = not checked, 1 = background, 2 = small light spot
+  for (let p = 0; p < W * H; p++) {
+    if (bg[p] || !light(p)) continue;
+    const region = [p];
+    bg[p] = 2;
+    for (let i = 0; i < region.length; i++) {
+      const q = region[i], x = q % W, y = (q / W) | 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const xx = x + dx, yy = y + dy;
+        if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+        const r = yy * W + xx;
+        if (!bg[r] && light(r)) { bg[r] = 2; region.push(r); }
+      }
+    }
+    if (region.length > 400) for (const q of region) bg[q] = 1;
+  }
+  for (let p = 0; p < W * H; p++) {
+    if (bg[p] === 1) { data[p * 4 + 3] = 0; continue; }
+    // soft edge: how much of this pixel is white background mixed in?
+    const x = p % W, y = (p / W) | 0;
+    let edge = false;
+    for (let dy = -2; dy <= 2 && !edge; dy++) for (let dx = -2; dx <= 2; dx++) {
+      const xx = x + dx, yy = y + dy;
+      if (xx >= 0 && yy >= 0 && xx < W && yy < H && bg[yy * W + xx] === 1) { edge = true; break; }
+    }
+    if (!edge) continue;
+    const c = [data[p * 4], data[p * 4 + 1], data[p * 4 + 2]];
+    const a = Math.min(1, Math.max(...c.map((v) => (255 - v) / 255)) * 1.6);
+    if (a < 0.08) { data[p * 4 + 3] = 0; continue; }
+    for (let i = 0; i < 3; i++) data[p * 4 + i] = Math.max(0, Math.min(255, Math.round(255 - (255 - c[i]) / a)));
+    data[p * 4 + 3] = Math.round(a * 255);
+  }
+}
+
 /** Load a sheet and label every separate blob of pixels. */
-async function loadSheet(file) {
+async function loadSheet(file, background) {
   const { data, info } = await sharp(file).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   const W = info.width, H = info.height;
+  if (background === 'white') removeWhite(data, W, H);
   const label = new Int32Array(W * H);
   const comps = [null];
   for (let p = 0; p < W * H; p++) {
@@ -99,17 +144,25 @@ function cutFrame(sheet, band, cell, clipY) {
   return { rgba, w, h, x0: bx0, y0: by0, bottom: by1 - 1 };
 }
 
+// node tools/cut-sprites.mjs --clean <sheet> <out.png>   saves a sheet with its white background removed (for finding frame positions)
+if (process.argv[2] === '--clean') {
+  const { data, info } = await sharp(process.argv[3]).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  removeWhite(data, info.width, info.height);
+  await sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } }).png().toFile(process.argv[4]);
+  process.exit(0);
+}
+
 const sprites = {};
 for (const ch of SPRITE_CHARACTERS) {
   const refH = Math.max(...Object.values(ch.sheets).map((s) => s.standingHeight));
   const sheets = {};
-  for (const [k, s] of Object.entries(ch.sheets)) sheets[k] = await loadSheet(s.file);
+  for (const [k, s] of Object.entries(ch.sheets)) sheets[k] = await loadSheet(s.file, s.background);
 
   const frames = [];
   const anims = {};
   for (const [name, a] of Object.entries(ch.anims)) {
     const sheet = sheets[a.sheet];
-    const scale = refH / ch.sheets[a.sheet].standingHeight;
+    const scale = (refH / ch.sheets[a.sheet].standingHeight) * (a.size ?? 1);
     a.cells.forEach((cell, i) => {
       const f = cutFrame(sheet, a.y, cell, a.clipY);
       const ax = a.ax?.[i] ?? (cell[0] + cell[1]) / 2;

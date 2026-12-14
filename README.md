@@ -31,6 +31,8 @@ Open http://localhost:5173
 | Up + Special | Rising Breaker | Jumping uppercut that launches the enemy |
 | Down + Special | Spirit Bind | The shadow's chains grab the enemy and pull them in |
 
+Each special uses **a quarter of the shadow meter**, so a full meter is 4 specials or 1 ultimate.
+
 Every fighter has the same four kinds of moves with their own names (see `specials(...)` in `src/fighters/roster.ts`).
 
 Fill the shadow meter by hitting (and getting hit). When it says **SHADOW READY!**, press the ultimate key.
@@ -86,7 +88,7 @@ Rondo is animated from sprite sheets (`art/drawings/rondo-basic-sheet.webp` and 
 3. In `src/fighters/roster.ts`, add `sprite: '<id>'` to the fighter's `look`.
 
 Which frame plays when (punch, kick, specials, getting hit...) is decided in `spriteFrame()` in `src/game/Fighter.ts`.
-During the ultimate, the shadow turns into the **Shadow Guardian** from the sheet (see `ultQuake` in `src/scenes/FightScene.ts`).
+Rondo's shadow is the **Shadow Guardian** (`art/drawings/rondo-guardian-sheet.webp`, a sheet with a white background). It stays hidden and only appears when summoned: for **Spirit Bind** (its chains) and the **ultimate** (see `ultQuake` in `src/scenes/FightScene.ts`). The other fighters' shadows are always visible.
 
 ### Art styles
 
